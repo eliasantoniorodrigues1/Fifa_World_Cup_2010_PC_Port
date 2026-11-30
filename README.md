@@ -1,4 +1,13 @@
-# 2010 FIFA World Cup South Africa – PC Port
+# 2010 FIFA World Cup South Africa – Linux / SteamOS Port
+
+**A native Linux build of the 2010 FIFA World Cup PC port, made for SteamOS handhelds
+(Steam Deck, Legion Go) by [earlog](#credits).** It runs natively on Vulkan, without Wine or
+Proton, installs on SteamOS without touching the read-only system, and adds the game to the
+Steam library with its own artwork.
+
+This is a fork of [RamiChaaben8/Fifa_World_Cup_2010_PC_Port](https://github.com/RamiChaaben8/Fifa_World_Cup_2010_PC_Port),
+the Windows port it is built on; the Linux work lives in `linux/`, `patches/rexglue-linux.patch`
+and the Linux-only overrides in `Installer/recomp-template/src/`.
 
 This project contains no game files, game data or generated game code. It requires your own
 legally obtained copy of the game. It is an unofficial, experimental, incomplete work in
@@ -7,11 +16,22 @@ owners. Based on [fifa-street-pc-port](https://github.com/samuelit0davila/fifa-s
 and the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). This remains an experimental port;
 some game paths may stop on missing recompiled functions or other compatibility issues.
 
+## Quick start on SteamOS
+
+In Desktop Mode, open Konsole and run (use the path to your own Xbox 360 ISO):
+
+```bash
+git clone https://github.com/eliasantoniorodrigues1/Fifa_World_Cup_2010_PC_Port.git
+```
+
+```bash
+cd Fifa_World_Cup_2010_PC_Port && linux/build_steamos.sh --iso "/path/to/2010 World Cup.iso"
+```
+
+Then add "2010 FIFA World Cup South Africa" to Steam (*Games > Add a Non-Steam Game*) and play
+it from Game Mode. Details and other distributions below.
+
 ## Building
-
-### Installing from your own ISO (Windows x64)
-
-Download the **v0.8** online or offline installer from the [GitHub Releases page](https://github.com/RamiChaaben8/Fifa_World_Cup_2010_PC_Port/releases/latest), then select your legally obtained Xbox 360 ISO and an install folder. Both installers compile the port locally from your ISO; no ISO, game data, or generated game code is included. The online installer downloads missing build tools, while the offline installer bundles LLVM and the ReXGlue SDK (Visual Studio C++ Build Tools must already be installed). When setup completes, configure the game with `Settings.exe` in the install folder.
 
 ### Installing from your own ISO (Linux, Steam Deck, Legion Go)
 
@@ -54,6 +74,10 @@ restart.
 - Known issues: matches run at the game's 30 FPS and need more power than menus (on a Legion Go
   a TDP limit of 15 W drops frames and makes the audio crackle; 25-30 W holds 30 FPS), and the
   minimap and the marker above the controlled player flicker.
+
+### Installing from your own ISO (Windows x64, from the original project)
+
+Download the **v0.8** online or offline installer from the [GitHub Releases page](https://github.com/RamiChaaben8/Fifa_World_Cup_2010_PC_Port/releases/latest), then select your legally obtained Xbox 360 ISO and an install folder. Both installers compile the port locally from your ISO; no ISO, game data, or generated game code is included. The online installer downloads missing build tools, while the offline installer bundles LLVM and the ReXGlue SDK (Visual Studio C++ Build Tools must already be installed). When setup completes, configure the game with `Settings.exe` in the install folder.
 
 ### Launcher
 
@@ -185,6 +209,15 @@ profile.
 - Packages from another console do not need XM360 or any other unlock tool; the port does not
   check console signatures.
 - Tested with the kits, balls and adboards DLC and a 2010 squad file.
+
+## Credits
+
+- **Linux / SteamOS port: earlog** – native Linux build, SteamOS installer, CPU and frame-pacing
+  fixes for handhelds, Steam library integration.
+- Windows PC port: [RamiChaaben8/Fifa_World_Cup_2010_PC_Port](https://github.com/RamiChaaben8/Fifa_World_Cup_2010_PC_Port)
+  and its contributors.
+- Recompilation SDK: [ReXGlue](https://github.com/rexglue/rexglue-sdk); groundwork from
+  [fifa-street-pc-port](https://github.com/samuelit0davila/fifa-street-pc-port).
 
 ## License
 
