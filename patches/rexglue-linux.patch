@@ -1,0 +1,315 @@
+diff --git a/src/core/dynlib_posix.cpp b/src/core/dynlib_posix.cpp
+index fcfd6c95..51191952 100644
+--- a/src/core/dynlib_posix.cpp
++++ b/src/core/dynlib_posix.cpp
+@@ -5,6 +5,11 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
+ 
+ #include <dlfcn.h>
+ 
++#include <cstdio>
++#include <string>
++#include <system_error>
++#include <vector>
++
+ namespace rex::platform {
+ 
+ DynamicLibrary::~DynamicLibrary() {
+@@ -24,11 +29,57 @@ DynamicLibrary& DynamicLibrary::operator=(DynamicLibrary&& other) noexcept {
+   return *this;
+ }
+ 
++namespace {
++
++#if REX_PLATFORM_MAC
++constexpr const char* kSharedLibraryExtension = ".dylib";
++#else
++constexpr const char* kSharedLibraryExtension = ".so";
++#endif
++
++std::filesystem::path ExecutableFolder() {
++#if REX_PLATFORM_LINUX
++  std::error_code error;
++  auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
++  if (!error) return exe.parent_path();
++#endif
++  return {};
++}
++
++}  // namespace
++
+ bool DynamicLibrary::Load(const std::filesystem::path& path, SymbolResolution mode) {
+   Close();
+   int flags = (mode == SymbolResolution::kImmediate) ? RTLD_NOW : RTLD_LAZY;
+-  handle_ = dlopen(path.c_str(), flags);
+-  return handle_ != nullptr;
++
++  // Windows LoadLibrary appends ".dll" to a bare module name and searches the
++  // executable's folder first. Mirror that for bare names such as
++  // "worldcup2010_fifadllzf", which CMake builds as lib<name>.so next to the
++  // executable; plain dlopen() would only search the system library paths.
++  std::vector<std::filesystem::path> candidates;
++  if (!path.has_parent_path() && !path.has_extension()) {
++    const std::string name = path.string();
++    const std::string lib_name = "lib" + name + kSharedLibraryExtension;
++    const std::string plain_name = name + kSharedLibraryExtension;
++    if (auto folder = ExecutableFolder(); !folder.empty()) {
++      candidates.push_back(folder / lib_name);
++      candidates.push_back(folder / plain_name);
++    }
++    candidates.emplace_back(lib_name);
++    candidates.emplace_back(plain_name);
++  }
++  candidates.push_back(path);
++
++  std::string last_error;
++  for (const auto& candidate : candidates) {
++    handle_ = dlopen(candidate.c_str(), flags);
++    if (handle_) return true;
++    if (const char* message = dlerror()) last_error = message;
++  }
++  if (!last_error.empty()) {
++    std::fprintf(stderr, "dlopen(%s) failed: %s\n", path.c_str(), last_error.c_str());
++  }
++  return false;
+ }
+ 
+ void DynamicLibrary::Close() {
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+index 9ac8d15f..854edf2b 100644
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -411,13 +411,12 @@ class PosixConditionBase {
+         return std::make_pair<WaitResult, size_t>(WaitResult::kTimeout, 0);
+       }
+ 
+-      if (timeout == std::chrono::milliseconds::max()) {
+-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+-      } else {
+-        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - now);
+-        auto sleep_time = std::min(remaining, std::chrono::milliseconds(1));
+-        std::this_thread::sleep_for(sleep_time);
+-      }
++      // Keep the remaining time at clock precision: truncating it to whole
++      // milliseconds turned every sub-millisecond remainder into sleep_for(0),
++      // so a 1 ms wait slice spun a full core instead of sleeping.
++      const auto sleep_time = std::min<std::chrono::steady_clock::duration>(
++          end_time - now, std::chrono::milliseconds(1));
++      std::this_thread::sleep_for(sleep_time);
+     }
+   }
+ 
+@@ -1106,12 +1105,13 @@ std::chrono::milliseconds ComputeAlertableWaitTimeout(
+   if (deadline == std::chrono::steady_clock::time_point::max()) {
+     return kAlertablePollSlice;
+   }
+-  auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+-      deadline - std::chrono::steady_clock::now());
+-  if (remaining <= std::chrono::milliseconds::zero()) {
++  const auto remaining = deadline - std::chrono::steady_clock::now();
++  if (remaining <= std::chrono::steady_clock::duration::zero()) {
+     return std::chrono::milliseconds::zero();
+   }
+-  return std::min(remaining, kAlertablePollSlice);
++  // Round a sub-millisecond remainder up to one slice rather than down to a
++  // zero-length wait, which returns at once and makes the caller spin.
++  return std::min(std::chrono::ceil<std::chrono::milliseconds>(remaining), kAlertablePollSlice);
+ }
+ 
+ }  // namespace
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
+index 57fd1614..08cc942f 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
+@@ -13,8 +13,12 @@
+ #pragma GCC diagnostic ignored "-Wunused-parameter"
+ 
+ #include <algorithm>
++#include <array>
+ #include <atomic>
+ #include <chrono>
++#include <cstdlib>
++#include <string>
++
+ #include <memory>
+ #include <vector>
+ 
+@@ -39,6 +43,10 @@
+ #include <rex/thread/atomic.h>
+ #include <rex/thread/mutex.h>
+ 
++#if REX_PLATFORM_LINUX
++#include <pthread.h>
++#endif
++
+ namespace rex::kernel::xboxkrnl {
+ using namespace rex::system;
+ using rex::runtime::current_ppc_context;
+@@ -373,9 +381,92 @@ u32 KeQueryPerformanceFrequency_entry() {
+   return static_cast<uint32_t>(result);
+ }
+ 
++namespace {
++
++// Guest busy-wait diagnostics and mitigation for the Linux port.
++// On the console a zero-length Sleep or a yield hands the core to another
++// hardware thread; on a PC it returns at once, so a guest polling loop built on
++// it keeps a host core at 100% (fans on a handheld).
++//   REX_DIAG_WAITS=1          log per-thread counts of zero delays / yields every 5 s
++//   REX_ZERO_DELAY_SLEEP_US=N sleep N microseconds on a zero delay or a yield
++uint32_t ZeroDelaySleepMicros() {
++  static const uint32_t micros = [] {
++    const char* value = std::getenv("REX_ZERO_DELAY_SLEEP_US");
++    const long parsed = value ? std::strtol(value, nullptr, 10) : 0;
++    return uint32_t(std::clamp<long>(parsed, 0, 2000));
++  }();
++  return micros;
++}
++
++bool WaitDiagnosticsEnabled() {
++  static const bool enabled = [] {
++    const char* value = std::getenv("REX_DIAG_WAITS");
++    return value && value[0] == '1';
++  }();
++  return enabled;
++}
++
++enum DiagCounter {
++  kZeroDelayAlertable,
++  kZeroDelay,
++  kShortDelay,
++  kLongDelay,
++  kYield,
++  kPollWait,
++  kBlockingWait,
++  kDiagCount
++};
++
++std::string HostThreadName() {
++#if REX_PLATFORM_LINUX
++  char name[32] = {};
++  if (pthread_getname_np(pthread_self(), name, sizeof(name)) == 0) return name;
++#endif
++  return {};
++}
++
++void CountWait(DiagCounter counter) {
++  if (!WaitDiagnosticsEnabled()) return;
++  thread_local std::array<uint64_t, kDiagCount> counts{};
++  thread_local auto window_start = std::chrono::steady_clock::now();
++  ++counts[counter];
++  const auto now = std::chrono::steady_clock::now();
++  if (now - window_start < std::chrono::seconds(5)) return;
++  const double seconds = std::chrono::duration<double>(now - window_start).count();
++  XThread* thread = XThread::GetCurrentThread();
++  REXKRNL_INFO(
++      "[WAITDIAG] thread {:08X} '{}' per second: zero_delay_alertable={:.0f} zero_delay={:.0f} "
++      "delay_under_1ms={:.0f} delay_1ms_plus={:.0f} yield={:.0f} poll_wait={:.0f} "
++      "blocking_wait={:.0f} host='{}'",
++      thread ? thread->thread_id() : 0u, thread ? thread->name() : std::string("?"),
++      counts[kZeroDelayAlertable] / seconds, counts[kZeroDelay] / seconds,
++      counts[kShortDelay] / seconds, counts[kLongDelay] / seconds, counts[kYield] / seconds,
++      counts[kPollWait] / seconds, counts[kBlockingWait] / seconds, HostThreadName());
++  counts.fill(0);
++  window_start = now;
++}
++
++// Classifies a guest wait by its timeout: zero is a poll, anything else blocks.
++void CountGuestWait(const uint64_t* timeout) {
++  CountWait(timeout && *timeout == 0 ? kPollWait : kBlockingWait);
++}
++
++}  // namespace
++
+ u32 KeDelayExecutionThread_entry(u32 processor_mode, u32 alertable, mapped_u64 interval_ptr) {
+   XThread* thread = XThread::GetCurrentThread();
+ 
++  const int64_t interval = static_cast<int64_t>(uint64_t(*interval_ptr));
++  if (interval == 0) {
++    CountWait(alertable ? kZeroDelayAlertable : kZeroDelay);
++    if (const uint32_t micros = ZeroDelaySleepMicros()) {
++      rex::thread::Sleep(std::chrono::microseconds(micros));
++    }
++  } else {
++    // Relative intervals are negative 100 ns ticks.
++    CountWait(interval < 0 && -interval < 10000 ? kShortDelay : kLongDelay);
++  }
++
+   if (alertable) {
+     thread->DeliverAPCs();
+   }
+@@ -390,6 +481,11 @@ u32 KeDelayExecutionThread_entry(u32 processor_mode, u32 alertable, mapped_u64 i
+ }
+ 
+ u32 NtYieldExecution_entry() {
++  CountWait(kYield);
++  if (const uint32_t micros = ZeroDelaySleepMicros()) {
++    rex::thread::Sleep(std::chrono::microseconds(micros));
++    return X_STATUS_SUCCESS;
++  }
+   rex::thread::MaybeYield();
+   return X_STATUS_SUCCESS;
+ }
+@@ -839,6 +935,7 @@ uint32_t xeKeWaitForSingleObject(void* object_ptr, uint32_t wait_reason, uint32_
+ u32 KeWaitForSingleObject_entry(mapped_void object_ptr, u32 wait_reason, u32 processor_mode,
+                                 u32 alertable, mapped_u64 timeout_ptr) {
+   uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
++  CountGuestWait(timeout_ptr ? &timeout : nullptr);
+   // REXKRNL_IMPORT_TRACE("KeWaitForSingleObject", "obj={:#x} reason={} mode={} alertable={}
+   // timeout={}",
+   // object_ptr.guest_address(), (uint32_t)wait_reason,
+@@ -857,6 +954,7 @@ u32 NtWaitForSingleObjectEx_entry(u32 object_handle, u32 wait_mode, u32 alertabl
+   auto object = REX_KERNEL_OBJECTS()->LookupObject<XObject>(object_handle);
+   if (object) {
+     uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
++    CountGuestWait(timeout_ptr ? &timeout : nullptr);
+     result = object->Wait(3, wait_mode, alertable, timeout_ptr ? &timeout : nullptr);
+     if (alertable && result == X_STATUS_USER_APC) {
+       XThread::GetCurrentThread()->DeliverAPCs();
+@@ -885,6 +983,7 @@ u32 KeWaitForMultipleObjects_entry(u32 count, mapped_u32 objects_ptr, u32 wait_t
+   }
+ 
+   uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
++  CountGuestWait(timeout_ptr ? &timeout : nullptr);
+   X_STATUS result = XObject::WaitMultiple(
+       uint32_t(objects.size()), reinterpret_cast<XObject**>(objects.data()), wait_type, wait_reason,
+       processor_mode, alertable, timeout_ptr ? &timeout : nullptr);
+@@ -909,6 +1008,7 @@ uint32_t xeNtWaitForMultipleObjectsEx(uint32_t count, rex::be<uint32_t>* handles
+     objects.push_back(std::move(object));
+   }
+ 
++  CountGuestWait(timeout_ptr);
+   auto result = XObject::WaitMultiple(count, reinterpret_cast<XObject**>(objects.data()), wait_type,
+                                       6, wait_mode, alertable, timeout_ptr);
+   if (alertable && result == X_STATUS_USER_APC) {
+diff --git a/src/system/function_dispatcher.cpp b/src/system/function_dispatcher.cpp
+index 737be152..7917d8d4 100644
+--- a/src/system/function_dispatcher.cpp
++++ b/src/system/function_dispatcher.cpp
+@@ -574,7 +574,11 @@ void Round28DumpGuestContext(PPCContext& ctx, const char* why) {
+         static_cast<uint32_t>(ctx.r8.u64), static_cast<uint32_t>(ctx.r9.u64),
+         static_cast<uint32_t>(ctx.r29.u64), static_cast<uint32_t>(ctx.r31.u64));
+     Round30WriteMinidump();
++#if defined(_WIN32)
+     ::TerminateProcess(::GetCurrentProcess(), 0x52300001u);
++#else
++    std::_Exit(0x52);  // low byte of the Windows exit code 0x52300001
++#endif
+     return;
+   }
+   if (t_identical_contexts == 2) {
+diff --git a/src/ui/game_ui_fonts.cpp b/src/ui/game_ui_fonts.cpp
+index e6378292..d424ba37 100644
+--- a/src/ui/game_ui_fonts.cpp
++++ b/src/ui/game_ui_fonts.cpp
+@@ -36,7 +36,11 @@ uint32_t Le32(const uint8_t* p) {
+ uint16_t Be16(const uint8_t* p) { return uint16_t((p[0] << 8) | p[1]); }
+ 
+ bool ReadAt(FILE* file, uint64_t offset, void* out, size_t size) {
++#if defined(_WIN32)
+   if (_fseeki64(file, static_cast<long long>(offset), SEEK_SET) != 0) return false;
++#else
++  if (fseeko(file, static_cast<off_t>(offset), SEEK_SET) != 0) return false;
++#endif
+   return std::fread(out, 1, size, file) == size;
+ }
+ 

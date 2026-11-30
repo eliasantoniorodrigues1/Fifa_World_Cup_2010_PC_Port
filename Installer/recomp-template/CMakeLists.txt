@@ -65,4 +65,13 @@ if(TARGET worldcup2010_fifadllzf)
         src/stubs.cpp
         src/round32_qichain_override.cpp
     )
+    # Sleep instead of spinning in the guest frame limiter and GPU waits.
+    # Validated on Linux (Legion Go); Windows keeps the spinning guest code,
+    # whose pacing does not depend on the host sleep granularity.
+    if(NOT WIN32)
+        target_sources(worldcup2010_fifadllzf PRIVATE
+            src/frame_limiter_sleep_override.cpp
+            src/gpu_wait_sleep_override.cpp
+        )
+    endif()
 endif()
