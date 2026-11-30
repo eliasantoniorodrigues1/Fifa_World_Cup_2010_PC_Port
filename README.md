@@ -15,8 +15,8 @@ Download the **v0.8** online or offline installer from the [GitHub Releases page
 
 ### Installing from your own ISO (Linux, Steam Deck, Legion Go)
 
-The Linux build is native (Vulkan, no Wine or Proton) and, like the Windows installers,
-compiles the port on your machine from your own ISO. Clone this repository, then:
+The Linux build, by **earlog**, is native (Vulkan, no Wine or Proton) and, like the Windows
+installers, compiles the port on your machine from your own ISO. Clone this repository, then:
 
 - **SteamOS** (Steam Deck, Legion Go): nothing has to be installed on the read-only system;
   the build runs in an Ubuntu container with the `podman` that SteamOS already ships.
@@ -40,6 +40,13 @@ the first time. `--game-data DIR` uses an already extracted ISO instead of `--is
 To play in Game Mode, add the game to Steam (*Games > Add a Non-Steam Game*, entry
 "2010 FIFA World Cup South Africa", or browse to `run.sh` in the install folder). Starting it
 from Steam gives the controllers to the game through Steam Input.
+
+The install also gets an icon and Steam library artwork (grid capsule, wide capsule and the game
+page banner), made from the Xbox 360 dashboard art inside your own ISO (`GameData/nxeart`) and
+signed "earlog · linux port"; no game art is stored in this repository. If the game was not in
+Steam yet when you installed it, add it and then run
+`python3 linux/steam_artwork.py ~/Games/fifa-world-cup-2010`; Steam shows the artwork after a
+restart.
 
 - Settings: `worldcup2010.toml` next to `run.sh` (keyboard keys, render target path, letterbox).
   For a single launch, put `export REX_<SETTING>=value` lines in a `run.env` file there.

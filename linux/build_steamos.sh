@@ -70,12 +70,16 @@ if [ "$DESKTOP_ENTRY" = 1 ]; then
 [Desktop Entry]
 Type=Application
 Name=2010 FIFA World Cup South Africa
-Comment=Native Linux port (built from your own ISO)
+Comment=Native Linux port by earlog (built from your own ISO)
 Exec="$PREFIX/run.sh"
 Path=$PREFIX
-Icon=applications-games
+Icon=$([ -f "$PREFIX/art/icon.png" ] && echo "$PREFIX/art/icon.png" || echo applications-games)
 Terminal=false
 Categories=Game;
 EOF
   echo "Menu entry: $apps/fifa-world-cup-2010.desktop"
+  # Steam lives on the host, outside the build container.
+  if [ -d "$PREFIX/art" ]; then
+    python3 "$REPO_ROOT/linux/steam_artwork.py" "$PREFIX"
+  fi
 fi

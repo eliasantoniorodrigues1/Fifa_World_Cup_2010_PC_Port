@@ -281,6 +281,20 @@ install -m 644 "$REPO_ROOT/sounds/Sequence 01.wav" "$GAME_DATA/metadata/sounds/a
 # ---------------------------------------------------------------------------
 log "[7/7] Finishing"
 
+# Launcher icon and Steam library artwork, made from the dashboard art in the
+# user's own ISO (GameData/nxeart) and signed "earlog · linux port".
+ICON="applications-games"
+if command -v convert >/dev/null; then
+  if bash "$REPO_ROOT/linux/make_artwork.sh" "$GAME_DATA" "$PREFIX/art"; then
+    ICON="$PREFIX/art/icon.png"
+    info "artwork: $PREFIX/art"
+  else
+    info "artwork skipped (make_artwork.sh failed)"
+  fi
+else
+  info "artwork skipped: install ImageMagick for the icon and Steam library art"
+fi
+
 if [ "$DESKTOP_ENTRY" = 1 ]; then
   apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
   mkdir -p "$apps"
@@ -288,14 +302,17 @@ if [ "$DESKTOP_ENTRY" = 1 ]; then
 [Desktop Entry]
 Type=Application
 Name=2010 FIFA World Cup South Africa
-Comment=Native Linux port (built from your own ISO)
+Comment=Native Linux port by earlog (built from your own ISO)
 Exec="$PREFIX/run.sh"
 Path=$PREFIX
-Icon=applications-games
+Icon=$ICON
 Terminal=false
 Categories=Game;
 EOF
   info "menu entry: $apps/fifa-world-cup-2010.desktop"
+  if [ -d "$PREFIX/art" ]; then
+    python3 "$REPO_ROOT/linux/steam_artwork.py" "$PREFIX" | sed 's/^/    /'
+  fi
 fi
 
 cat <<EOF
