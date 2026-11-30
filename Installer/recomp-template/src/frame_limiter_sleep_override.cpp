@@ -61,9 +61,11 @@ REX_EXTERN(sub_82658868);
 
 namespace {
 
+// Linux-only file: the 0xE0000000 physical view is mapped at its 4 KB offset by
+// mmap itself, so guest addresses need no host offset here (see
+// rex::memory::detail::PhysicalHostOffset; only Windows and macOS arm64 add one).
 uint64_t LoadGuestU64(uint8_t* base, uint32_t address) {
-  const uint32_t host_offset = address >= 0xE0000000u ? 0x1000u : 0u;
-  return __builtin_bswap64(*reinterpret_cast<volatile uint64_t*>(base + address + host_offset));
+  return __builtin_bswap64(*reinterpret_cast<volatile uint64_t*>(base + address));
 }
 
 bool SpinRequested() {
