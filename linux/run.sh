@@ -9,18 +9,24 @@ if [ -f run.log ] && [ "$(stat -c %s run.log)" -gt 5242880 ]; then
   mv -f run.log run.log.1
 fi
 
-# Keep the RenderDoc capture layer out of the game: it draws a "Capturing
-# Vulkan" bar over the image and costs performance (it also makes the runtime
-# enable GPU debug markers). The Steam overlay and other layers are untouched.
-unset ENABLE_VULKAN_RENDERDOC_CAPTURE
-export VK_LOADER_LAYERS_DISABLE="${VK_LOADER_LAYERS_DISABLE:+$VK_LOADER_LAYERS_DISABLE,}VK_LAYER_RENDERDOC_Capture,*renderdoc*"
-if [ -n "$LD_PRELOAD" ]; then
-  LD_PRELOAD="$(printf '%s' "$LD_PRELOAD" | tr ': ' '\n\n' | grep -v -i renderdoc | paste -sd:)"
-  export LD_PRELOAD
-fi
-
 # Optional tuning/diagnostic variables, one "export NAME=value" per line.
 [ -f run.env ] && . ./run.env
+
+if [ "$FWC_RENDERDOC" = 1 ]; then
+  # Frame capture for debugging: F12 or PrtScrn saves the next frame to
+  # /tmp/RenderDoc (needs RenderDoc's Vulkan layer, shipped with SteamOS).
+  export ENABLE_VULKAN_RENDERDOC_CAPTURE=1
+else
+  # Keep the RenderDoc capture layer out of the game: it draws a "Capturing
+  # Vulkan" bar over the image and costs performance (it also makes the
+  # runtime enable GPU debug markers). The Steam overlay is untouched.
+  unset ENABLE_VULKAN_RENDERDOC_CAPTURE
+  export VK_LOADER_LAYERS_DISABLE="${VK_LOADER_LAYERS_DISABLE:+$VK_LOADER_LAYERS_DISABLE,}VK_LAYER_RENDERDOC_Capture,*renderdoc*"
+  if [ -n "$LD_PRELOAD" ]; then
+    LD_PRELOAD="$(printf '%s' "$LD_PRELOAD" | tr ': ' '\n\n' | grep -v -i renderdoc | paste -sd:)"
+    export LD_PRELOAD
+  fi
+fi
 
 # Profiling: FWC_PERF=<output file> runs the game under perf (user space only).
 if [ -n "$FWC_PERF" ] && command -v perf >/dev/null; then

@@ -21,6 +21,11 @@ mnk_mode = true
 #           errors on some screens.
 render_target_path_vulkan = "fsi"
 
+# Answer the game's occlusion queries with a fixed "visible" result instead of
+# real host queries (as upstream Xenia does). With real queries the minimap and
+# the ball landing marker disappear in matches on the Vulkan backend.
+occlusion_query_enable = false
+
 # Stretch the 16:9 picture to fill 16:10 screens (Steam Deck, Legion Go)
 # instead of showing thin black bars. Distorts the image by about 11%.
 # present_letterbox = false
