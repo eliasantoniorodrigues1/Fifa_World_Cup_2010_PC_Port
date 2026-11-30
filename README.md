@@ -13,6 +13,41 @@ some game paths may stop on missing recompiled functions or other compatibility 
 
 Download the **v0.8** online or offline installer from the [GitHub Releases page](https://github.com/RamiChaaben8/Fifa_World_Cup_2010_PC_Port/releases/latest), then select your legally obtained Xbox 360 ISO and an install folder. Both installers compile the port locally from your ISO; no ISO, game data, or generated game code is included. The online installer downloads missing build tools, while the offline installer bundles LLVM and the ReXGlue SDK (Visual Studio C++ Build Tools must already be installed). When setup completes, configure the game with `Settings.exe` in the install folder.
 
+### Installing from your own ISO (Linux, Steam Deck, Legion Go)
+
+The Linux build is native (Vulkan, no Wine or Proton) and, like the Windows installers,
+compiles the port on your machine from your own ISO. Clone this repository, then:
+
+- **SteamOS** (Steam Deck, Legion Go): nothing has to be installed on the read-only system;
+  the build runs in an Ubuntu container with the `podman` that SteamOS already ships.
+
+  ```bash
+  linux/build_steamos.sh --iso "/path/to/2010 World Cup.iso"
+  ```
+
+- **Other distributions**: install the build dependencies the script lists (clang 20+,
+  CMake 3.25+, Ninja and the SDL development headers for udev, Wayland/X11 and
+  PulseAudio/PipeWire), then:
+
+  ```bash
+  linux/build_linux.sh --iso "/path/to/2010 World Cup.iso"
+  ```
+
+Both scripts install to `~/Games/fifa-world-cup-2010` (`--prefix` changes it), keep the SDK and
+build cache in `~/.cache/fwc10-linux` (`--work`), need about 11 GB free and take 20-40 minutes
+the first time. `--game-data DIR` uses an already extracted ISO instead of `--iso`.
+
+To play in Game Mode, add the game to Steam (*Games > Add a Non-Steam Game*, entry
+"2010 FIFA World Cup South Africa", or browse to `run.sh` in the install folder). Starting it
+from Steam gives the controllers to the game through Steam Input.
+
+- Settings: `worldcup2010.toml` next to `run.sh` (keyboard keys, render target path, letterbox).
+  For a single launch, put `export REX_<SETTING>=value` lines in a `run.env` file there.
+- Saves: `~/.local/share/FIFA World Cup 2010`. Logs: `logs/` in the install folder.
+- Known issues: matches run at the game's 30 FPS and need more power than menus (on a Legion Go
+  a TDP limit of 15 W drops frames and makes the audio crackle; 25-30 W holds 30 FPS), and the
+  minimap and the marker above the controlled player flicker.
+
 ### Launcher
 
 On Windows, run `Settings.exe` to open the display settings and choose the game executable. Keep

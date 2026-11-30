@@ -1,0 +1,26 @@
+# 2010 FIFA World Cup port - Linux settings (read from next to the executable)
+# Every setting can also be overridden for one launch with an environment
+# variable REX_<NAME IN CAPITALS>, e.g. in run.env next to run.sh:
+#   export REX_RENDER_TARGET_PATH_VULKAN=fbo
+
+# Gamepads through SDL (Legion Go, Steam Deck, Xbox, DualSense, and the Steam
+# Input virtual pad when the game is started from Steam).
+input_backend = "sdl"
+
+# Keyboard -> controller emulation. Default keys:
+#   Left stick: W A S D     Right stick: arrow keys    D-pad: Shift + arrows
+#   A: Space   B: Backspace   X: L   Y: P   Start: Enter   Back: Tab
+#   LB: 1   RB: 3   LT: Q   RT: E
+mnk_mode = true
+
+# Render target emulation on Vulkan:
+#   "fsi" - exact Xbox 360 pixel formats (needs fragment shader interlock,
+#           which RADV on Steam Deck / Legion Go / Radeon supports). Fixes the
+#           blue wash over the pre-match presentation screens.
+#   "fbo" - faster approximation (about 2-3 W less on a handheld) with colour
+#           errors on some screens.
+render_target_path_vulkan = "fsi"
+
+# Stretch the 16:9 picture to fill 16:10 screens (Steam Deck, Legion Go)
+# instead of showing thin black bars. Distorts the image by about 11%.
+# present_letterbox = false
