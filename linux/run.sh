@@ -8,6 +8,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 if [ -f run.log ] && [ "$(stat -c %s run.log)" -gt 5242880 ]; then
   mv -f run.log run.log.1
 fi
+echo "[run.sh] start $(date '+%F %T') pid=$$ parent=$PPID ($(ps -o comm= -p "$PPID" 2>/dev/null))" >> run.log
 
 # Optional tuning/diagnostic variables, one "export NAME=value" per line.
 [ -f run.env ] && . ./run.env
@@ -29,10 +30,15 @@ else
 fi
 
 # Profiling: FWC_PERF=<output file> runs the game under perf (user space only).
+# A pipeline runs in a subshell, so `exec ... | tee` does not end this script:
+# each launch below must exit explicitly (otherwise a profiled run fell
+# through and started the game a second time when it was closed).
 if [ -n "$FWC_PERF" ] && command -v perf >/dev/null; then
   # Ten-second chunks: Steam kills perf with the game, which would leave a
   # single output file empty; finished chunks survive that.
-  exec perf record -q -e cpu-clock:u -F 499 --switch-output=10s -o "$FWC_PERF" -- "./FIFA World Cup 2010" "$@" 2>&1 | tee -a run.log
+  perf record -q -e cpu-clock:u -F 499 --switch-output=10s -o "$FWC_PERF" -- "./FIFA World Cup 2010" "$@" 2>&1 | tee -a run.log
+  exit "${PIPESTATUS[0]}"
 fi
 
-exec "./FIFA World Cup 2010" "$@" 2>&1 | tee -a run.log
+"./FIFA World Cup 2010" "$@" 2>&1 | tee -a run.log
+exit "${PIPESTATUS[0]}"
